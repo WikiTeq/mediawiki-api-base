@@ -134,7 +134,7 @@ class MiddlewareFactoryTest extends TestCase {
 
 	public function testRelativeRetryDelayHeaderRetryDelay(): void {
 		$queue = [
-			new Response( 200, [ 'mediawiki-api-error' => 'maxlag', 'retry-after' => 10 ] ),
+			new Response( 200, [ 'mediawiki-api-error' => 'maxlag', 'retry-after' => '10' ] ),
 			new Response( 200 ),
 		];
 
@@ -178,6 +178,78 @@ class MiddlewareFactoryTest extends TestCase {
 
 		$client = $this->getClient( $queue, $delays );
 		$response = $client->request( 'GET', '/' );
+
+		$this->assertEquals( 200, $response->getStatusCode() );
+		$this->assertEquals( [ 1000 ], $delays );
+	}
+
+	public function testDoesNotRetryPostOnServerError(): void {
+		// A non-idempotent POST must not be replayed automatically (SLOP-256).
+		$queue = [
+			new Response( 500 ),
+			new Response( 200, [], '{"edit":{"result":"Success"}}' ),
+		];
+
+		$client = $this->getClient( $queue );
+
+		$this->expectException( \GuzzleHttp\Exception\ServerException::class );
+
+		$client->request( 'POST', '/', [ 'form_params' => [ 'action' => 'edit' ] ] );
+	}
+
+	public function testDoesNotRetryPostOnConnectException(): void {
+		$queue = [
+			new ConnectException( 'Error 1', new Request( 'POST', 'test' ) ),
+			new Response( 200 ),
+		];
+
+		$client = $this->getClient( $queue );
+
+		$this->expectException( ConnectException::class );
+		$this->expectExceptionMessage( 'Error 1' );
+
+		$client->request( 'POST', '/', [ 'form_params' => [ 'action' => 'edit' ] ] );
+	}
+
+	public function testStillRetriesPostWithMediawikiApiErrorHeader(): void {
+		// Explicit API signals such as maxlag remain safe to retry on POSTs.
+		$queue = [
+			new Response( 200, [ 'mediawiki-api-error' => 'maxlag' ] ),
+			new Response( 200, [], '{}' ),
+		];
+
+		$client = $this->getClient( $queue, $delays );
+		$response = $client->request( 'POST', '/', [ 'form_params' => [] ] );
+
+		$this->assertEquals( 200, $response->getStatusCode() );
+		$this->assertEquals( [ 1000 ], $delays );
+	}
+
+	public function testFailedSaveWithNonJsonBodyDoesNotWarnOrRetry(): void {
+		// SLOP-263: a failed-save header with an HTML body must not emit
+		// warnings / deprecations and must not trigger a retry.
+		$queue = [
+			new Response( 200, [ 'mediawiki-api-error' => 'failed-save' ], '<html>Bad Gateway html</html>' ),
+			new Response( 200, [], '{}' ),
+		];
+
+		$client = $this->getClient( $queue, $delays );
+		$response = $client->request( 'POST', '/', [ 'form_params' => [] ] );
+
+		$this->assertEquals( 200, $response->getStatusCode() );
+		$this->assertEmpty( $delays );
+	}
+
+	public function testFailedSaveWithAntiAbuseMeasureRetries(): void {
+		$queue = [
+			new Response( 200, [ 'mediawiki-api-error' => 'failed-save' ], json_encode( [
+				'error' => [ 'info' => 'anti-abuse measure' ],
+			] ) ),
+			new Response( 200, [], '{}' ),
+		];
+
+		$client = $this->getClient( $queue, $delays );
+		$response = $client->request( 'POST', '/', [ 'form_params' => [] ] );
 
 		$this->assertEquals( 200, $response->getStatusCode() );
 		$this->assertEquals( [ 1000 ], $delays );

@@ -16,6 +16,12 @@ use Psr\Log\NullLogger;
  */
 class MiddlewareFactory implements LoggerAwareInterface {
 
+	/**
+	 * Methods that are safe to replay automatically after a connection
+	 * failure or 5xx response. POST is deliberately excluded (SLOP-256).
+	 */
+	private const IDEMPOTENT_METHODS = [ 'GET', 'HEAD', 'OPTIONS' ];
+
 	private LoggerInterface $logger;
 
 	public function __construct() {
@@ -79,8 +85,13 @@ class MiddlewareFactory implements LoggerAwareInterface {
 
 			$shouldRetry = false;
 
+			// Only automatically retry idempotent requests (SLOP-256).
+			// Replaying a POST such as action=edit or action=upload after a
+			// 5xx or connection failure can duplicate the write on the server.
+			$isIdempotent = in_array( $request->getMethod(), self::IDEMPOTENT_METHODS, true );
+
 			// Retry connection exceptions
-			if ( $exception instanceof ConnectException ) {
+			if ( $exception instanceof ConnectException && $isIdempotent ) {
 				$shouldRetry = true;
 			}
 
@@ -88,7 +99,7 @@ class MiddlewareFactory implements LoggerAwareInterface {
 				$data = json_decode( $response->getBody(), true );
 
 				// Retry on server errors
-				if ( $response->getStatusCode() >= 500 ) {
+				if ( $response->getStatusCode() >= 500 && $isIdempotent ) {
 					$shouldRetry = true;
 				}
 
@@ -114,7 +125,10 @@ class MiddlewareFactory implements LoggerAwareInterface {
 						// Note: this tries to match "actionthrottledtext" i18n message for mediawiki
 						(
 							$mediawikiApiErrorHeader == 'failed-save' &&
-							strstr( $data['error']['info'], 'anti-abuse measure' )
+							is_array( $data ) &&
+							isset( $data['error']['info'] ) &&
+							is_string( $data['error']['info'] ) &&
+							strstr( $data['error']['info'], 'anti-abuse measure' ) !== false
 						)
 					) {
 						$shouldRetry = true;

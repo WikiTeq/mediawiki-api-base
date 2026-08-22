@@ -6,6 +6,7 @@ use Addwiki\Mediawiki\Api\Client\Action\ActionApi;
 use Addwiki\Mediawiki\Api\Client\Action\Exception\UsageException;
 use Addwiki\Mediawiki\Api\Client\Action\Request\ActionRequest;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -46,7 +47,7 @@ class ActionApiTest extends TestCase {
 		$mock = $this->createMock( ResponseInterface::class );
 		$mock
 			->method( 'getBody' )
-			->willReturn( json_encode( $responseValue ) );
+			->willReturn( Utils::streamFor( json_encode( $responseValue ) ) );
 		return $mock;
 	}
 
@@ -213,6 +214,38 @@ class ActionApiTest extends TestCase {
 			[ 'MediaWiki 1.19', '1.19' ],
 			[ 'MediaWiki 1.0.0', '1.0.0' ],
 		];
+	}
+
+	public function testGetVersionThrowsWhenGeneratorIsMissing(): void {
+		// SLOP-261: a valid response without query.general.generator must
+		// throw a catchable UsageException, not fatal with a TypeError.
+		$client = $this->getMockClient();
+		$client->expects( $this->exactly( 1 ) )
+			->method( 'request' )
+			->will( $this->returnValue( $this->getMockResponse( [ 'batchcomplete' => [] ] ) ) );
+		$api = new ActionApi( '', null, $client );
+
+		$this->expectException( UsageException::class );
+		$this->expectExceptionMessage( 'Could not detect the MediaWiki version' );
+		$api->getVersion();
+	}
+
+	public function testGetVersionThrowsWhenGeneratorHasNoVersion(): void {
+		$client = $this->getMockClient();
+		$client->expects( $this->exactly( 1 ) )
+			->method( 'request' )
+			->will( $this->returnValue( $this->getMockResponse( [
+				'query' => [
+					'general' => [
+						'generator' => 'MediaWiki',
+					],
+				],
+			] ) ) );
+		$api = new ActionApi( '', null, $client );
+
+		$this->expectException( UsageException::class );
+		$this->expectExceptionMessage( 'Could not detect the MediaWiki version' );
+		$api->getVersion();
 	}
 
 	public function testLogWarningsWithWarningsDeeperInTheArray(): void {

@@ -3,6 +3,7 @@
 namespace Addwiki\Mediawiki\Api\Tests\Unit\Client\Action;
 
 use Addwiki\Mediawiki\Api\Client\Action\ActionApi;
+use Addwiki\Mediawiki\Api\Client\Action\Exception\TokenRetrievalException;
 use Addwiki\Mediawiki\Api\Client\Action\Tokens;
 use Addwiki\Mediawiki\Api\Client\Request\Request;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -82,6 +83,39 @@ class TokensTest extends TestCase {
 			[ 'csrf' ],
 			[ 'edit' ],
 		];
+	}
+
+	public function testGetTokenThrowsOnMalformedResponse(): void {
+		// SLOP-261: valid JSON without query.tokens must throw a catchable
+		// exception instead of triggering array_pop() TypeErrors.
+		$mockApi = $this->getMockApi();
+		$mockApi->method( 'request' )
+			->willReturn( [ 'batchcomplete' => [] ] );
+
+		$session = new Tokens( $mockApi );
+
+		$this->expectException( TokenRetrievalException::class );
+		$session->get();
+	}
+
+	public function testGetTokenPre125ThrowsOnMalformedResponse(): void {
+		$mockApi = $this->getMockApi();
+		$mockApi->method( 'request' )
+			->willReturnOnConsecutiveCalls(
+				[
+					'warnings' => [
+						'query' => [
+							'*' => "Unrecognized value for parameter 'meta': tokens",
+						],
+					],
+				],
+				[ 'batchcomplete' => [] ]
+			);
+
+		$session = new Tokens( $mockApi );
+
+		$this->expectException( TokenRetrievalException::class );
+		$session->get();
 	}
 
 }

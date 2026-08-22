@@ -288,11 +288,26 @@ class ActionApi implements Requester, LoggerAwareInterface {
 				'meta' => 'siteinfo',
 				'continue' => '',
 			] ) );
+			$generator = $result['query']['general']['generator'] ?? null;
+			if ( !is_string( $generator ) ) {
+				throw new UsageException(
+					'no-generator',
+					'Could not detect the MediaWiki version: no generator string in the API response',
+					is_array( $result ) ? $result : []
+				);
+			}
 			preg_match(
 				'#\d+(?:\.\d+)+#',
-				$result['query']['general']['generator'],
+				$generator,
 				$versionParts
 			);
+			if ( !isset( $versionParts[0] ) ) {
+				throw new UsageException(
+					'no-generator-version',
+					'Could not detect the MediaWiki version from generator: ' . $generator,
+					is_array( $result ) ? $result : []
+				);
+			}
 			$this->version = $versionParts[0];
 		}
 
