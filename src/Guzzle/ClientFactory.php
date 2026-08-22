@@ -44,6 +44,10 @@ class ClientFactory implements LoggerAwareInterface {
 			'cookies' => true,
 			'headers' => [],
 			'middleware' => [],
+			// Never hang forever on a wedged upstream (SLOP-253).
+			// Callers can override either value via the config array.
+			'timeout' => 30,
+			'connect_timeout' => 10,
 		];
 		$this->setUaHeaderFromConfigOrDefault();
 		$this->setDefaultHandlerIfNotInConfigAlready();

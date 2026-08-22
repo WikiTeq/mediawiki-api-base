@@ -8,6 +8,7 @@ use Addwiki\Mediawiki\Api\Client\Action\Request\ActionRequest;
 use Addwiki\Mediawiki\Api\Client\Request\Request;
 use Addwiki\Mediawiki\Api\Client\Request\Requester;
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * For use with plain MediaWiki logins
@@ -45,7 +46,7 @@ class UserAndPassword implements AuthMethod {
 	public function preRequestAuth( Request $request, Requester $requester ): Request {
 		if ( !$requester instanceof ActionApi ) {
 			// TODO remove / alter this when doing REST
-			die( 'Only works with ActionApi for now' );
+			throw new LogicException( 'UserAndPassword authentication currently only works with ActionApi' );
 		}
 
 		// Do nothing if we are already logged in

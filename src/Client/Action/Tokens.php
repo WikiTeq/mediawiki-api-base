@@ -2,6 +2,7 @@
 
 namespace Addwiki\Mediawiki\Api\Client\Action;
 
+use Addwiki\Mediawiki\Api\Client\Action\Exception\TokenRetrievalException;
 use Addwiki\Mediawiki\Api\Client\Action\Request\ActionRequest;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
@@ -67,6 +68,9 @@ class Tokens implements LoggerAwareInterface {
 		$result = @$this->api->request( // @codingStandardsIgnoreLine
 			ActionRequest::simplePost( 'tokens', [ 'type' => $this->getOldTokenType( $type ) ] )
 		);
+		if ( !is_array( $result ) || !isset( $result['tokens'] ) || !is_array( $result['tokens'] ) ) {
+			throw new TokenRetrievalException( 'Could not get a token from the API response' );
+		}
 		$this->tokens[$type] = array_pop( $result['tokens'] );
 
 		return $this->tokens[$type];
@@ -89,6 +93,9 @@ class Tokens implements LoggerAwareInterface {
 			$this->logger->log( LogLevel::DEBUG, 'Falling back to pre 1.25 token system' );
 			$this->tokens[$type] = $this->reallyGetPre125Token( $type );
 		} else {
+			if ( !is_array( $result ) || !isset( $result['query']['tokens'] ) || !is_array( $result['query']['tokens'] ) ) {
+				throw new TokenRetrievalException( 'Could not get a token from the API response' );
+			}
 			$this->tokens[$type] = array_pop( $result['query']['tokens'] );
 		}
 
